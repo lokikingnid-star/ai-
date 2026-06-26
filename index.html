@@ -1,0 +1,1120 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI 智能抠图换背景</title>
+<style>
+  :root {
+    --primary: #6366f1;
+    --primary-light: #eef2ff;
+    --primary-dark: #4f46e5;
+    --bg: #f9fafb;
+    --card: #ffffff;
+    --text: #1f2937;
+    --text-secondary: #6b7280;
+    --text-muted: #9ca3af;
+    --border: #e5e7eb;
+    --radius: 12px;
+    --radius-lg: 16px;
+    --shadow-sm: 0 1px 2px rgba(0,0,0,0.05);
+    --shadow: 0 1px 3px rgba(0,0,0,0.08), 0 1px 2px rgba(0,0,0,0.06);
+    --shadow-md: 0 4px 6px rgba(0,0,0,0.06), 0 2px 4px rgba(0,0,0,0.04);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    padding: 28px 16px 60px;
+  }
+
+  .container {
+    width: 100%;
+    max-width: 880px;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+
+  /* ===== Header ===== */
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .header .logo {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .header .logo .icon {
+    width: 40px; height: 40px;
+    background: linear-gradient(135deg, #6366f1, #8b5cf6);
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 20px;
+    color: #fff;
+  }
+  .header .api-badge {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 6px 6px 6px 14px;
+    font-size: 13px;
+  }
+  .header .api-badge input {
+    width: 200px;
+    height: 34px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0 10px;
+    font-size: 12px;
+    font-family: inherit;
+    outline: none;
+    color: var(--text);
+    background: #fafafa;
+  }
+  .header .api-badge input:focus { border-color: var(--primary); }
+  .header .api-badge .api-status {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: #d1d5db;
+    flex-shrink: 0;
+  }
+  .header .api-badge .api-status.set { background: #22c55e; }
+
+  /* ===== Main layout ===== */
+  .workspace {
+    display: grid;
+    grid-template-columns: 1fr 320px;
+    gap: 20px;
+  }
+
+  /* ===== Upload / Preview zone ===== */
+  .preview-zone {
+    background: var(--card);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow);
+    overflow: hidden;
+    min-height: 420px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+  }
+
+  .upload-area {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    padding: 60px 20px;
+    cursor: pointer;
+    transition: opacity 0.2s;
+    width: 100%;
+    height: 100%;
+    justify-content: center;
+  }
+  .upload-area:hover { opacity: 0.7; }
+  .upload-area .upload-icon {
+    width: 64px; height: 64px;
+    background: var(--primary-light);
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 28px;
+  }
+  .upload-area .upload-title {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .upload-area .upload-hint {
+    font-size: 13px;
+    color: var(--text-muted);
+  }
+  .upload-area.dragover {
+    background: var(--primary-light);
+    opacity: 1;
+  }
+
+  .preview-canvas-wrap {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+  .preview-canvas-wrap canvas {
+    max-width: 100%;
+    max-height: 420px;
+    border-radius: 8px;
+    box-shadow: var(--shadow-sm);
+  }
+
+  .preview-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    color: var(--text-muted);
+    font-size: 14px;
+  }
+
+  /* Checkerboard for transparent bg */
+  .checkerboard-bg {
+    background-image:
+      linear-gradient(45deg, #e5e5e5 25%, transparent 25%),
+      linear-gradient(-45deg, #e5e5e5 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #e5e5e5 75%),
+      linear-gradient(-45deg, transparent 75%, #e5e5e5 75%);
+    background-size: 16px 16px;
+    background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+  }
+
+  /* ===== Side panel ===== */
+  .side-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .side-card {
+    background: var(--card);
+    border-radius: var(--radius-lg);
+    padding: 18px;
+    box-shadow: var(--shadow);
+  }
+  .side-card .card-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text-secondary);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 12px;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 10px 20px;
+    border: none;
+    border-radius: 10px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+    font-family: inherit;
+    white-space: nowrap;
+  }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-primary {
+    background: var(--primary);
+    color: #fff;
+    width: 100%;
+    height: 46px;
+    font-size: 15px;
+  }
+  .btn-primary:hover:not(:disabled) { background: var(--primary-dark); transform: translateY(-1px); }
+  .btn-outline {
+    background: #fff;
+    color: var(--text);
+    border: 1px solid var(--border);
+  }
+  .btn-outline:hover:not(:disabled) { border-color: var(--primary); color: var(--primary); background: var(--primary-light); }
+
+  /* Color picker presets */
+  .color-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .color-preset {
+    width: 32px; height: 32px;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    cursor: pointer;
+    transition: all 0.15s;
+    position: relative;
+    flex-shrink: 0;
+  }
+  .color-preset:hover { transform: scale(1.12); }
+  .color-preset.active { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(99,102,241,0.2); }
+  .color-preset.transparent {
+    background: repeating-conic-gradient(#e5e5e5 0% 25%, #fff 0% 50%) 50% / 8px 8px;
+  }
+  .color-preset.custom {
+    background: conic-gradient(red, yellow, lime, aqua, blue, magenta, red);
+  }
+
+  .custom-color-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .custom-color-row input[type="color"] {
+    width: 36px; height: 36px;
+    border: 2px solid var(--border);
+    border-radius: 8px;
+    cursor: pointer;
+    padding: 2px;
+  }
+  .custom-color-row input[type="text"] {
+    flex: 1;
+    height: 36px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0 10px;
+    font-size: 13px;
+    font-family: inherit;
+    outline: none;
+  }
+  .custom-color-row input[type="text"]:focus { border-color: var(--primary); }
+
+  .bg-upload-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+
+  /* ===== Loading ===== */
+  .loading-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(255,255,255,0.85);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    border-radius: var(--radius-lg);
+    z-index: 10;
+  }
+  .spinner {
+    width: 36px; height: 36px;
+    border: 3px solid var(--border);
+    border-top-color: var(--primary);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ===== History ===== */
+  .history-section {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .history-section .section-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text-secondary);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .history-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+    gap: 10px;
+  }
+  .history-item {
+    aspect-ratio: 1;
+    border-radius: var(--radius);
+    overflow: hidden;
+    cursor: pointer;
+    position: relative;
+    border: 2px solid var(--border);
+    transition: all 0.2s;
+    background: #f5f5f5;
+  }
+  .history-item:hover { border-color: var(--primary); transform: translateY(-2px); box-shadow: var(--shadow-md); }
+  .history-item img {
+    width: 100%; height: 100%;
+    object-fit: cover;
+  }
+  .history-item .del-btn {
+    position: absolute;
+    top: 4px; right: 4px;
+    width: 22px; height: 22px;
+    border-radius: 6px;
+    background: rgba(0,0,0,0.5);
+    color: #fff;
+    border: none;
+    cursor: pointer;
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    transition: opacity 0.2s;
+  }
+  .history-item:hover .del-btn { opacity: 1; }
+  .history-empty {
+    font-size: 13px;
+    color: var(--text-muted);
+    text-align: center;
+    padding: 20px;
+  }
+
+  /* ===== Tutorial ===== */
+  .tutorial {
+    background: var(--card);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow);
+    overflow: hidden;
+  }
+  .tutorial .tutorial-header {
+    padding: 12px 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
+    user-select: none;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-secondary);
+  }
+  .tutorial .tutorial-header:hover { background: #fafafa; }
+  .tutorial .tutorial-header .arrow {
+    font-size: 11px;
+    transition: transform 0.25s;
+  }
+  .tutorial.open .tutorial-header .arrow { transform: rotate(180deg); }
+  .tutorial .tutorial-body {
+    max-height: 0;
+    overflow: hidden;
+    transition: max-height 0.35s ease;
+  }
+  .tutorial.open .tutorial-body { max-height: 300px; }
+  .tutorial .tutorial-content {
+    padding: 0 18px 14px;
+    font-size: 13px;
+    color: #6b7280;
+    line-height: 1.8;
+  }
+  .tutorial .tutorial-content a { color: var(--primary); text-decoration: none; }
+
+  /* ===== Footer ===== */
+  .footer {
+    text-align: center;
+    font-size: 12px;
+    color: var(--text-muted);
+    padding: 8px 0;
+  }
+
+  /* ===== Responsive ===== */
+  @media (max-width: 700px) {
+    .workspace {
+      grid-template-columns: 1fr;
+    }
+    .preview-zone { min-height: 280px; }
+    .header .api-badge { width: 100%; }
+    .header .api-badge input { flex: 1; }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <!-- Header -->
+  <div class="header">
+    <div class="logo">
+      <div class="icon">✂️</div>
+      AI 智能抠图换背景
+    </div>
+    <div class="api-badge">
+      <span style="font-size:12px;color:var(--text-secondary);white-space:nowrap;">API Key</span>
+      <input type="password" id="apiKey" placeholder="remove.bg API Key" autocomplete="off">
+      <div class="api-status" id="apiStatus"></div>
+    </div>
+  </div>
+
+  <!-- Workspace -->
+  <div class="workspace">
+
+    <!-- 左侧：预览区 -->
+    <div class="preview-zone" id="previewZone">
+      <div class="upload-area" id="uploadArea">
+        <div class="upload-icon">📷</div>
+        <div class="upload-title">点击或拖拽上传图片</div>
+        <div class="upload-hint">支持 JPG / PNG / WebP，最大 10MB</div>
+      </div>
+      <input type="file" id="fileInput" accept="image/*" style="display:none">
+    </div>
+
+    <!-- 右侧：控制面板 -->
+    <div class="side-panel">
+
+      <!-- 抠图按钮 -->
+      <button class="btn btn-primary" id="btnRemove" disabled onclick="removeBackground()">
+        ✨ 开始抠图
+      </button>
+
+      <!-- 背景选择 -->
+      <div class="side-card">
+        <div class="card-title">🎨 背景颜色</div>
+        <div class="color-presets" id="colorPresets">
+          <div class="color-preset transparent active" data-color="transparent" title="透明"></div>
+          <div class="color-preset" data-color="#FFFFFF" style="background:#fff" title="白色"></div>
+          <div class="color-preset" data-color="#000000" style="background:#000" title="黑色"></div>
+          <div class="color-preset" data-color="#EF4444" style="background:#EF4444" title="红色"></div>
+          <div class="color-preset" data-color="#F97316" style="background:#F97316" title="橙色"></div>
+          <div class="color-preset" data-color="#EAB308" style="background:#EAB308" title="黄色"></div>
+          <div class="color-preset" data-color="#22C55E" style="background:#22C55E" title="绿色"></div>
+          <div class="color-preset" data-color="#3B82F6" style="background:#3B82F6" title="蓝色"></div>
+          <div class="color-preset" data-color="#6366F1" style="background:#6366F1" title="靛蓝"></div>
+          <div class="color-preset" data-color="#A855F7" style="background:#A855F7" title="紫色"></div>
+          <div class="color-preset" data-color="#EC4899" style="background:#EC4899" title="粉色"></div>
+        </div>
+        <div class="custom-color-row">
+          <input type="color" id="customColor" value="#6366f1">
+          <input type="text" id="customColorHex" value="#6366F1" maxlength="7">
+        </div>
+      </div>
+
+      <!-- 背景图 -->
+      <div class="side-card">
+        <div class="card-title">🖼️ 背景图片</div>
+        <div class="bg-upload-row">
+          <button class="btn btn-outline" onclick="document.getElementById('bgImageInput').click()" style="flex:1;font-size:13px;">
+            📁 上传背景图
+          </button>
+          <button class="btn btn-outline" onclick="clearBgImage()" id="btnClearBg" disabled style="font-size:13px;">清除</button>
+        </div>
+        <input type="file" id="bgImageInput" accept="image/*" style="display:none">
+      </div>
+
+      <!-- 下载 -->
+      <button class="btn btn-primary" id="btnDownload" disabled onclick="downloadResult()" style="background:#22c55e;">
+        ⬇️ 下载合成图
+      </button>
+    </div>
+  </div>
+
+  <!-- 历史记录 -->
+  <div class="history-section">
+    <div class="section-title">📚 历史记录 <span style="font-weight:400;font-size:12px;color:var(--text-muted);">（点击可恢复）</span></div>
+    <div class="history-grid" id="historyGrid">
+      <div class="history-empty">暂无记录，抠一张图试试吧</div>
+    </div>
+  </div>
+
+  <!-- 教程 -->
+  <div class="tutorial" id="tutorial">
+    <div class="tutorial-header" onclick="toggleTutorial()">
+      <span>🔑 Remove.bg API Key 获取教程</span>
+      <span class="arrow">▼</span>
+    </div>
+    <div class="tutorial-body">
+      <div class="tutorial-content">
+        <p><strong>三步获取 API Key（每月免费 50 张）：</strong></p>
+        <ol style="padding-left:18px;margin:4px 0;">
+          <li>打开 <a href="https://www.remove.bg/api" target="_blank" rel="noopener">remove.bg/api</a> 注册/登录</li>
+          <li>进入 Dashboard 复制 API Key</li>
+          <li>粘贴到右上角输入框，状态灯变绿即可使用</li>
+        </ol>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">Made with ❤️ by LJJ</div>
+</div>
+
+<script>
+// ========== 状态 ==========
+let originalImage = null;       // 原始图片 Image 对象
+let resultBlob = null;          // 抠图结果 blob（透明 PNG）
+let resultUrl = null;           // 抠图结果 blob URL
+let bgColor = 'transparent';    // 当前背景色
+let bgImage = null;             // 背景图片 Image 对象
+let currentCanvas = null;       // 当前显示的 canvas
+let currentCompositeBlob = null; // 当前合成图的 blob
+
+const STORAGE_KEY = 'bgremover_apikey';
+
+// ========== DOM 引用 ==========
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => document.querySelectorAll(s);
+
+const previewZone = $('#previewZone');
+const uploadArea = $('#uploadArea');
+const fileInput = $('#fileInput');
+const btnRemove = $('#btnRemove');
+const btnDownload = $('#btnDownload');
+const btnClearBg = $('#btnClearBg');
+const apiKeyInput = $('#apiKey');
+const apiStatus = $('#apiStatus');
+const colorPresets = $('#colorPresets');
+const customColor = $('#customColor');
+const customColorHex = $('#customColorHex');
+const historyGrid = $('#historyGrid');
+
+// ========== 持久化 ==========
+apiKeyInput.value = (() => { try { return localStorage.getItem(STORAGE_KEY) || ''; } catch(e) { return ''; } })();
+if (apiKeyInput.value) apiStatus.classList.add('set');
+
+apiKeyInput.addEventListener('input', function() {
+  const val = this.value.trim();
+  try { localStorage.setItem(STORAGE_KEY, val); } catch(e) {}
+  if (val) apiStatus.classList.add('set');
+  else apiStatus.classList.remove('set');
+});
+
+// ========== IndexedDB ==========
+function openDB() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open('bgRemoverDB', 1);
+    req.onupgradeneeded = (e) => {
+      const db = e.target.result;
+      if (!db.objectStoreNames.contains('history')) {
+        db.createObjectStore('history', { keyPath: 'id', autoIncrement: true });
+      }
+    };
+    req.onsuccess = (e) => resolve(e.target.result);
+    req.onerror = (e) => reject(e.target.error);
+  });
+}
+
+async function addHistory(originalDataUrl, resultBlobData) {
+  try {
+    const db = await openDB();
+    const tx = db.transaction('history', 'readwrite');
+    const store = tx.objectStore('history');
+
+    // 限制 20 条
+    const count = await new Promise(r => {
+      const req = store.count();
+      req.onsuccess = () => r(req.result);
+    });
+    if (count >= 20) {
+      // 删除最旧的
+      const cursorReq = store.openCursor();
+      cursorReq.onsuccess = (e) => {
+        const cursor = e.target.result;
+        if (cursor) { cursor.delete(); }
+      };
+      await new Promise(r => { tx.oncomplete = () => r(); });
+    }
+
+    const tx2 = db.transaction('history', 'readwrite');
+    const store2 = tx2.objectStore('history');
+    store2.add({
+      original: originalDataUrl,
+      result: resultBlobData,
+      timestamp: Date.now(),
+    });
+    await new Promise(r => { tx2.oncomplete = () => r(); });
+  } catch (e) {
+    console.warn('保存历史失败:', e);
+  }
+}
+
+async function loadHistory() {
+  try {
+    const db = await openDB();
+    const tx = db.transaction('history', 'readonly');
+    const store = tx.objectStore('history');
+    const items = await new Promise((resolve) => {
+      const req = store.getAll();
+      req.onsuccess = () => resolve(req.result || []);
+      req.onerror = () => resolve([]);
+    });
+    // 按时间倒序
+    items.sort((a, b) => b.timestamp - a.timestamp);
+    renderHistory(items);
+  } catch (e) {
+    historyGrid.innerHTML = '<div class="history-empty">暂无记录</div>';
+  }
+}
+
+async function deleteHistoryItem(id) {
+  try {
+    const db = await openDB();
+    const tx = db.transaction('history', 'readwrite');
+    tx.objectStore('history').delete(id);
+    await new Promise(r => { tx.oncomplete = () => r(); });
+    loadHistory();
+  } catch (e) {}
+}
+
+async function clearAllHistory() {
+  try {
+    const db = await openDB();
+    const tx = db.transaction('history', 'readwrite');
+    tx.objectStore('history').clear();
+    await new Promise(r => { tx.oncomplete = () => r(); });
+    loadHistory();
+  } catch (e) {}
+}
+
+function renderHistory(items) {
+  if (!items.length) {
+    historyGrid.innerHTML = '<div class="history-empty">暂无记录，抠一张图试试吧</div>';
+    return;
+  }
+  historyGrid.innerHTML = items.map(item => `
+    <div class="history-item" onclick="restoreHistory(${item.id})" title="${new Date(item.timestamp).toLocaleString()}">
+      <img src="${item.result}" alt="history">
+      <button class="del-btn" onclick="event.stopPropagation();deleteHistoryItem(${item.id})">✕</button>
+    </div>
+  `).join('');
+}
+
+async function restoreHistory(id) {
+  try {
+    const db = await openDB();
+    const tx = db.transaction('history', 'readonly');
+    const store = tx.objectStore('history');
+    const item = await new Promise(resolve => {
+      const req = store.get(id);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    });
+    if (!item || !item.result) return;
+
+    // 恢复原始图
+    const origImg = new Image();
+    origImg.onload = () => {
+      originalImage = origImg;
+    };
+    origImg.src = item.original;
+
+    // 恢复抠图结果
+    const blob = dataURLtoBlob(item.result);
+    if (resultUrl) URL.revokeObjectURL(resultUrl);
+    resultBlob = blob;
+    resultUrl = URL.createObjectURL(blob);
+
+    // 重置背景
+    bgColor = 'transparent';
+    bgImage = null;
+    btnClearBg.disabled = true;
+    document.querySelector('#colorPresets .transparent').classList.add('active');
+    $$('#colorPresets .color-preset:not(.transparent)').forEach(el => el.classList.remove('active'));
+
+    renderPreview();
+    btnDownload.disabled = false;
+    document.querySelector('.preview-zone').scrollIntoView({ behavior: 'smooth' });
+  } catch (e) {
+    console.warn('恢复历史失败:', e);
+  }
+}
+
+function dataURLtoBlob(dataurl) {
+  const arr = dataurl.split(',');
+  const mime = arr[0].match(/:(.*?);/)[1];
+  const bstr = atob(arr[1]);
+  const n = bstr.length;
+  const u8arr = new Uint8Array(n);
+  for (let i = 0; i < n; i++) u8arr[i] = bstr.charCodeAt(i);
+  return new Blob([u8arr], { type: mime });
+}
+
+// ========== 文件上传 ==========
+uploadArea.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', handleFileSelect);
+
+uploadArea.addEventListener('dragover', (e) => {
+  e.preventDefault();
+  uploadArea.classList.add('dragover');
+});
+uploadArea.addEventListener('dragleave', () => {
+  uploadArea.classList.remove('dragover');
+});
+uploadArea.addEventListener('drop', (e) => {
+  e.preventDefault();
+  uploadArea.classList.remove('dragover');
+  const file = e.dataTransfer.files[0];
+  if (file) processFile(file);
+});
+
+function handleFileSelect(e) {
+  const file = e.target.files[0];
+  if (file) processFile(file);
+}
+
+function processFile(file) {
+  if (!file.type.match(/image\/(jpeg|png|webp)/)) {
+    alert('请上传 JPG / PNG / WebP 格式的图片');
+    return;
+  }
+  if (file.size > 10 * 1024 * 1024) {
+    alert('图片大小不能超过 10MB');
+    return;
+  }
+
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    const img = new Image();
+    img.onload = () => {
+      originalImage = img;
+      // 清除旧结果
+      if (resultUrl) { URL.revokeObjectURL(resultUrl); resultUrl = null; }
+      resultBlob = null;
+      bgImage = null;
+      bgColor = 'transparent';
+      btnRemove.disabled = false;
+      btnDownload.disabled = true;
+      btnClearBg.disabled = true;
+      // 重置背景选择
+      $$('#colorPresets .color-preset').forEach(el => el.classList.remove('active'));
+      document.querySelector('#colorPresets .transparent').classList.add('active');
+      customColorHex.value = '#6366F1';
+      customColor.value = '#6366f1';
+      renderPreview();
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+// ========== 抠图 ==========
+async function removeBackground() {
+  const apiKey = apiKeyInput.value.trim();
+  if (!apiKey) {
+    alert('请先在右上角输入 Remove.bg API Key');
+    apiKeyInput.focus();
+    return;
+  }
+  if (!originalImage) return;
+
+  // 显示 loading
+  btnRemove.disabled = true;
+  showLoading('正在 AI 抠图中…');
+
+  try {
+    // 将 Image 转为 Blob
+    const canvas = document.createElement('canvas');
+    canvas.width = originalImage.width;
+    canvas.height = originalImage.height;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(originalImage, 0, 0);
+    const blob = await new Promise(r => canvas.toBlob(r, 'image/png'));
+
+    const formData = new FormData();
+    formData.append('image_file', blob, 'image.png');
+    formData.append('size', 'auto');
+
+    const res = await fetch('https://api.remove.bg/v1.0/removebg', {
+      method: 'POST',
+      headers: { 'X-Api-Key': apiKey },
+      body: formData,
+    });
+
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      const errors = errData.errors;
+      if (errors && errors.length) {
+        const first = errors[0];
+        if (first.code === 'insufficient_credits') {
+          throw new Error('API 额度不足（免费账户每月 50 张），请等下月初或升级账户');
+        }
+        throw new Error(first.title || first.detail || first.code || '抠图失败');
+      }
+      if (res.status === 403) throw new Error('API Key 无效或无权限');
+      throw new Error(`请求失败 (${res.status})，请检查 API Key`);
+    }
+
+    resultBlob = await res.blob();
+    if (resultUrl) URL.revokeObjectURL(resultUrl);
+    resultUrl = URL.createObjectURL(resultBlob);
+    bgColor = 'transparent';
+    bgImage = null;
+    btnDownload.disabled = false;
+    btnClearBg.disabled = true;
+
+    // 保存到历史
+    const origCanvas = document.createElement('canvas');
+    const maxThumb = 300;
+    const scale = Math.min(maxThumb / originalImage.width, maxThumb / originalImage.height, 1);
+    origCanvas.width = originalImage.width * scale;
+    origCanvas.height = originalImage.height * scale;
+    origCanvas.getContext('2d').drawImage(originalImage, 0, 0, origCanvas.width, origCanvas.height);
+    const origDataUrl = origCanvas.toDataURL('image/jpeg', 0.7);
+
+    const resultImg = new Image();
+    resultImg.onload = async () => {
+      const rCanvas = document.createElement('canvas');
+      rCanvas.width = resultImg.width * scale;
+      rCanvas.height = resultImg.height * scale;
+      rCanvas.getContext('2d').drawImage(resultImg, 0, 0, rCanvas.width, rCanvas.height);
+      const resultDataUrl = rCanvas.toDataURL('image/png');
+      await addHistory(origDataUrl, resultDataUrl);
+      loadHistory();
+    };
+    resultImg.src = resultUrl;
+
+    // 重置背景为透明
+    $$('#colorPresets .color-preset').forEach(el => el.classList.remove('active'));
+    document.querySelector('#colorPresets .transparent').classList.add('active');
+
+    renderPreview();
+
+  } catch (err) {
+    alert('抠图失败：' + err.message);
+  } finally {
+    hideLoading();
+    btnRemove.disabled = false;
+  }
+}
+
+// ========== 背景选择 ==========
+colorPresets.addEventListener('click', (e) => {
+  const preset = e.target.closest('.color-preset');
+  if (!preset) return;
+
+  $$('#colorPresets .color-preset').forEach(el => el.classList.remove('active'));
+  preset.classList.add('active');
+
+  if (preset.classList.contains('transparent')) {
+    bgColor = 'transparent';
+  } else if (preset.classList.contains('custom')) {
+    bgColor = customColor.value;
+  } else {
+    bgColor = preset.dataset.color;
+    customColor.value = bgColor;
+    customColorHex.value = bgColor;
+  }
+  bgImage = null;
+  btnClearBg.disabled = true;
+  renderPreview();
+});
+
+customColor.addEventListener('input', () => {
+  bgColor = customColor.value;
+  customColorHex.value = bgColor;
+  $$('#colorPresets .color-preset').forEach(el => el.classList.remove('active'));
+  bgImage = null;
+  btnClearBg.disabled = true;
+  renderPreview();
+});
+
+customColorHex.addEventListener('input', () => {
+  const val = customColorHex.value;
+  if (/^#[0-9a-fA-F]{6}$/.test(val)) {
+    bgColor = val;
+    customColor.value = val;
+    $$('#colorPresets .color-preset').forEach(el => el.classList.remove('active'));
+    bgImage = null;
+    btnClearBg.disabled = true;
+    renderPreview();
+  }
+});
+
+// 背景图上传
+$('#bgImageInput').addEventListener('change', function(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    const img = new Image();
+    img.onload = () => {
+      bgImage = img;
+      bgColor = 'transparent';
+      btnClearBg.disabled = false;
+      $$('#colorPresets .color-preset').forEach(el => el.classList.remove('active'));
+      renderPreview();
+    };
+    img.src = ev.target.result;
+  };
+  reader.readAsDataURL(file);
+});
+
+function clearBgImage() {
+  bgImage = null;
+  bgColor = 'transparent';
+  btnClearBg.disabled = true;
+  $$('#colorPresets .color-preset').forEach(el => el.classList.remove('active'));
+  document.querySelector('#colorPresets .transparent').classList.add('active');
+  renderPreview();
+}
+
+// ========== 渲染预览 ==========
+function renderPreview() {
+  // 清除旧内容
+  const existingCanvas = previewZone.querySelector('canvas');
+  if (existingCanvas) existingCanvas.remove();
+  const existingOverlay = previewZone.querySelector('.loading-overlay');
+  // keep loading overlay
+
+  // 确定要显示的图片
+  const displayImg = resultUrl ? new Image() : originalImage;
+  const isResult = !!resultUrl;
+
+  if (!displayImg) {
+    uploadArea.style.display = '';
+    return;
+  }
+
+  const loadAndDraw = (fgImg) => {
+    const canvas = document.createElement('canvas');
+    const maxW = previewZone.clientWidth - 48;
+    const maxH = 420;
+    let w = fgImg.width;
+    let h = fgImg.height;
+    const scale = Math.min(maxW / w, maxH / h, 1);
+    w = Math.round(w * scale);
+    h = Math.round(h * scale);
+
+    canvas.width = w;
+    canvas.height = h;
+    canvas.style.maxWidth = '100%';
+    canvas.style.maxHeight = maxH + 'px';
+    canvas.style.borderRadius = '8px';
+
+    const ctx = canvas.getContext('2d');
+
+    // 如果不是透明背景，或没有抠图结果，先画背景
+    const hasTransparentFG = isResult;
+
+    if (!hasTransparentFG || bgColor === 'transparent' && !bgImage) {
+      // 透明背景 — 仅画前景
+      ctx.clearRect(0, 0, w, h);
+      ctx.drawImage(fgImg, 0, 0, w, h);
+    } else if (bgImage) {
+      // 背景图片 — 缩放填充
+      const bW = bgImage.width;
+      const bH = bgImage.height;
+      const scaleX = w / bW;
+      const scaleY = h / bH;
+      const s = Math.max(scaleX, scaleY);
+      const sw = w / s;
+      const sh = h / s;
+      const sx = (bW - sw) / 2;
+      const sy = (bH - sh) / 2;
+      ctx.drawImage(bgImage, sx, sy, sw, sh, 0, 0, w, h);
+      if (hasTransparentFG) ctx.drawImage(fgImg, 0, 0, w, h);
+    } else {
+      // 纯色背景
+      ctx.fillStyle = bgColor;
+      ctx.fillRect(0, 0, w, h);
+      if (hasTransparentFG) ctx.drawImage(fgImg, 0, 0, w, h);
+    }
+
+    // 保存合成图 blob
+    canvas.toBlob(blob => {
+      currentCompositeBlob = blob;
+    }, 'image/png');
+
+    uploadArea.style.display = 'none';
+    previewZone.appendChild(canvas);
+    currentCanvas = canvas;
+  };
+
+  if (isResult) {
+    const fg = new Image();
+    fg.onload = () => loadAndDraw(fg);
+    fg.src = resultUrl;
+  } else {
+    loadAndDraw(originalImage);
+  }
+}
+
+// ========== 下载 ==========
+function downloadResult() {
+  if (!currentCanvas) return;
+
+  const canvas = currentCanvas;
+
+  // 如果有抠图结果且有背景色（非透明），重新合成到全尺寸
+  if (resultUrl && (bgColor !== 'transparent' || bgImage)) {
+    const fgImg = new Image();
+    fgImg.onload = () => {
+      const fullCanvas = document.createElement('canvas');
+      fullCanvas.width = fgImg.width;
+      fullCanvas.height = fgImg.height;
+      const ctx = fullCanvas.getContext('2d');
+
+      if (bgImage) {
+        const bW = bgImage.width;
+        const bH = bgImage.height;
+        const scaleX = fullCanvas.width / bW;
+        const scaleY = fullCanvas.height / bH;
+        const s = Math.max(scaleX, scaleY);
+        const sw = fullCanvas.width / s;
+        const sh = fullCanvas.height / s;
+        ctx.drawImage(bgImage, (bW - sw) / 2, (bH - sh) / 2, sw, sh, 0, 0, fullCanvas.width, fullCanvas.height);
+      } else {
+        ctx.fillStyle = bgColor;
+        ctx.fillRect(0, 0, fullCanvas.width, fullCanvas.height);
+      }
+      ctx.drawImage(fgImg, 0, 0);
+
+      triggerDownload(fullCanvas);
+    };
+    fgImg.src = resultUrl;
+  } else {
+    triggerDownload(canvas);
+  }
+}
+
+function triggerDownload(canvas) {
+  canvas.toBlob(blob => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'composite_' + Date.now() + '.png';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }, 'image/png');
+}
+
+// ========== Loading ==========
+function showLoading(text) {
+  hideLoading();
+  const overlay = document.createElement('div');
+  overlay.className = 'loading-overlay';
+  overlay.id = 'loadingOverlay';
+  overlay.innerHTML = `<div class="spinner"></div><div style="font-size:14px;color:var(--text-secondary);">${text || '处理中…'}</div>`;
+  previewZone.appendChild(overlay);
+}
+
+function hideLoading() {
+  const overlay = document.getElementById('loadingOverlay');
+  if (overlay) overlay.remove();
+}
+
+// ========== 教程 ==========
+function toggleTutorial() {
+  document.getElementById('tutorial').classList.toggle('open');
+}
+
+// ========== 窗口大小变化时重新渲染 ==========
+let resizeTimer;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    if (originalImage || resultUrl) renderPreview();
+  }, 300);
+});
+
+// ========== 初始化 ==========
+loadHistory();
+</script>
+</body>
+</html>
